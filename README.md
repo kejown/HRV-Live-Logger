@@ -9,8 +9,11 @@
 > 
 > *💡 提示：不用折腾底层协议，App 默认使用 BLE 模式，兼容市面上 99% 的心率带。数据会存在本地，随时可以导出给 Kubios。*
 
-<!-- 建议把你这张图放进去，效果最好 -->
-<!-- ![主界面截图](assets/screenshot.png) -->
+<p align="center">
+  <img src="assets/screenshot.png" alt="HRV Live Logger 主界面" width="360">
+</p>
+
+*界面渲染图（v2.0）：顶栏连接状态与时长、心率主卡、最近 60 秒 HRV、操作区。实际显示以真机为准。*
 
 ---
 
