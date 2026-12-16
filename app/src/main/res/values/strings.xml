@@ -57,6 +57,17 @@
     <string name="hrv_unit_ms">%1$s ms</string>
     <string name="hrv_unit_percent">%1$s%%</string>
 
+    <!-- HRV 指标说明 / 个人基线提醒 -->
+    <string name="hrv_glossary_link">这些指标是什么意思？</string>
+    <string name="hrv_glossary_title">指标说明</string>
+    <string name="hrv_insight_idle">个人基线与提醒：完成几次同类记录后生成</string>
+    <string name="hrv_insight_no_baseline">个人基线建立中：已有 %1$d 次同类记录（需 3 次）</string>
+    <string name="hrv_insight_poor">本次疑似伪影较多（%1$s%%），HRV 结果仅供参考</string>
+    <string name="hrv_insight_low">恢复提醒：RMSSD 比个人基线低 %1$s%%（基线 %2$s ms）· 建议放慢强度、优先恢复</string>
+    <string name="hrv_insight_normal">状态平稳：RMSSD 在个人基线范围内（%1$s ms）</string>
+    <string name="hrv_insight_high">RMSSD 高于个人基线 %1$s%%（%2$s ms）· 可能恢复良好，也可能受呼吸等影响</string>
+    <string name="hrv_insight_line">上次记录 · %1$s</string>
+
     <!-- 通知 -->
     
 </resources>

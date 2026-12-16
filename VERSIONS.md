@@ -35,7 +35,8 @@ cp /root/RRLogger_v5_<主题>/app/build/outputs/apk/debug/app-debug.apk \
 | **v4** | 新 UI：大心率主卡、RR 实时曲线、数据质量提示、按钮分层 | 70 | 已存档，是 v5 的基线 |
 | **v5** | PC 静态优化：导出改流式分页、tick→ms 取整修正、质量分级抽纯函数、版本目录、通知拆分 | 79 | 已存档（`main` 分支） |
 | **v6** | P0+P2：修复第二段无法开始、顶栏/统计降噪、最近拍折叠、专注模式、常亮、未连接可开始；装机反馈修复（专注心率/权限/打开即连） | 84 | 已存档（`v6-ui-p0p2`，versionCode 3 / versionName 1.2） |
-| **v7** | 改名 HRV Live Logger；实时 60 秒 HRV 卡、会话 HRV 摘要、历史 HRV 详情（时域 + SD1/SD2） | 93 | **当前**（分支 `v7-hrv`，versionCode 4 / versionName 2.0，待真机） |
+| **v7** | 改名 HRV Live Logger；实时 60 秒 HRV 卡、会话 HRV 摘要、历史 HRV 详情（时域 + SD1/SD2） | 93 | 已存档（`v7-hrv`，versionCode 4 / versionName 2.0） |
+| **v8** | 指标说明弹窗（9 个名词通俗解释）+ 个人基线健康提醒（同标签近 10 次中位数，3 次起算） | 104 | **当前**（分支 `v8-hrv-glossary`，versionCode 5 / versionName 2.1，待真机） |
 
 > v1–v3 的丢失是覆盖式迭代的直接后果。从 v4 起按上面的流程留档。
 
@@ -277,3 +278,17 @@ $env:JAVA_TOOL_OPTIONS = '-Djava.io.tmpdir="E:\dsh workspace\.tools\tmp"'
 - 只做时域 + Poincaré（SDNN/RMSSD/pNN50/SD1/SD2），不做伪影校正与频域；导出格式不变。
 - 个人基线趋势（D 方案第二阶段）未做。
 - PC 验收：93 测试 0 失败 / lint 0 error、10 warning / APK 约 6.0 MB。
+
+---
+
+## v8（指标说明 + 个人基线健康提醒，2026-12-16）
+
+- 新增 `HrvGlossary`：HRV / Mean RR / SDNN / RMSSD / pNN50 / SD1·SD2 / CVNN / 疑似伪影 / 样本数 n
+  的通俗解释；主界面 HRV 卡「这些指标是什么意思？」与会话 HRV 弹窗「指标说明」均可打开。
+- 新增 `HrvBaselineCalculator`：同一标签（REST/ACTIVE/EXERCISE/自定义）的最近 10 次可靠历史会话
+  取 RMSSD/SDNN 中位数作为个人基线，至少 3 次才给结论；本次 RMSSD ≤75% 基线提示偏低、≥140%
+  提示偏高；疑似伪影占比 >10% 或样本不足时只提示数据质量，不下结论。
+- 提醒展示在：主界面 HRV 卡底部（最近一次已结束会话）、停止记录后的会话摘要、历史 HRV 详情。
+- 详细说明见 [CHANGES-v8.md](CHANGES-v8.md)。
+- PC 验收：104 测试 0 失败 / lint 0 error、58 warning（多为依赖新版提示）/ APK 6.19 MB
+  （versionCode 5 / versionName 2.1）。真机未验证。

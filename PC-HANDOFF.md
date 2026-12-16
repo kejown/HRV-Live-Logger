@@ -1,5 +1,9 @@
 # PC 端接手说明（PC-HANDOFF）
 
+> **v8 提示（2026-12-16）**：新增指标说明弹窗与个人基线恢复提醒（两个重点：同标签过滤、至少 3 次历史）。
+> 104 测试 0 失败 / lint 0 error、58 warning / versionCode 5 / versionName 2.1。
+> 详见 [CHANGES-v8.md](CHANGES-v8.md)。
+
 > **v7 提示（2026-11-23）**：项目显示名改为 **HRV Live Logger**（包名仍是 `com.rrlogger`）。
 > 新增时域 HRV：主界面 60 秒实时卡、停止后会话摘要、历史会话 HRV 详情。
 > 93 个单元测试 0 失败，lint 0 error / 10 warning，versionCode 4 / versionName 2.0。

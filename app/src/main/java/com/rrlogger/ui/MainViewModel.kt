@@ -16,8 +16,11 @@ import com.rrlogger.data.RrRecord
 import com.rrlogger.data.RrRepository
 import com.rrlogger.data.Session
 import com.rrlogger.export.RrExporter
+import com.rrlogger.hrv.HrvAssessment
+import com.rrlogger.hrv.HrvBaselineCalculator
 import com.rrlogger.hrv.HrvCalculator
 import com.rrlogger.hrv.HrvMetrics
+import com.rrlogger.hrv.SessionHrvPoint
 import com.rrlogger.service.RecordingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,7 +48,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val availability: HeartRateSource.Availability? = null,
         val sessions: List<Session> = emptyList(),
         val recentRr: List<RrRecord> = emptyList(),
-        val exporting: Boolean = false
+        val exporting: Boolean = false,
+        /** 最近一次已结束会话相对个人基线的评估；没有已结束会话时为 null */
+        val hrvAssessment: HrvAssessment? = null
     ) {
         val antUsable: Boolean get() = availability?.available == true
         val canStart: Boolean
@@ -70,6 +75,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var serviceJob: Job? = null
     private var connected = false
+
+    /** 会话 HRV 结果缓存（已结束会话的 RR 不再变化，可安全缓存）。 */
+    private val hrvMetricsCache = java.util.concurrent.ConcurrentHashMap<Long, HrvMetrics>()
+    private var assessmentJob: Job? = null
+    private var assessmentSignature: String? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -103,6 +113,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repo.observeSessions().collect { list ->
                 _ui.value = _ui.value.copy(sessions = list)
+                refreshHrvAssessment(list)
             }
         }
         viewModelScope.launch {
@@ -245,9 +256,77 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun loadSessionHrv(sessionId: Long, onLoaded: (HrvMetrics?) -> Unit) {
         viewModelScope.launch {
-            val rr = repo.listRrMs(sessionId)
-            val metrics = withContext(Dispatchers.Default) { HrvCalculator.compute(rr) }
+            val metrics = metricsFor(sessionId, cache = true)
             onLoaded(metrics)
+        }
+    }
+
+    /**
+     * 读取会话 HRV，并用同标签历史会话生成个人基线评估。
+     * 回调在主线程；数据只读，不写回记录。
+     */
+    fun loadSessionHrvReport(sessionId: Long, onLoaded: (HrvMetrics?, HrvAssessment?) -> Unit) {
+        viewModelScope.launch {
+            val session = repo.getSession(sessionId)
+            val metrics = metricsFor(sessionId, cache = session?.endTime != null)
+            val assessment = if (session != null && metrics != null) {
+                computeAssessment(session, metrics)
+            } else null
+            onLoaded(metrics, assessment)
+        }
+    }
+
+    private suspend fun metricsFor(sessionId: Long, cache: Boolean): HrvMetrics? {
+        if (cache) {
+            hrvMetricsCache[sessionId]?.let { return it }
+        }
+        val rr = withContext(Dispatchers.IO) { repo.listRrMs(sessionId) }
+        val m = withContext(Dispatchers.Default) { HrvCalculator.compute(rr) }
+        if (cache && m != null) hrvMetricsCache[sessionId] = m
+        return m
+    }
+
+    private suspend fun computeAssessment(
+        session: Session,
+        metrics: HrvMetrics
+    ): HrvAssessment? {
+        // 只有同标签的已结束会话才参与基线，避免把运动和静息混在一起
+        val candidates = withContext(Dispatchers.IO) {
+            repo.listSessions()
+                .filter { it.endTime != null && it.id != session.id && it.label == session.label }
+                .sortedByDescending { it.startTime }
+                .take(HrvBaselineCalculator.BASELINE_WINDOW)
+        }
+        val history = candidates.mapNotNull { s ->
+            val m = metricsFor(s.id, cache = true) ?: return@mapNotNull null
+            SessionHrvPoint(s.id, s.label, s.startTime, m)
+        }
+        val target = SessionHrvPoint(session.id, session.label, session.startTime, metrics)
+        return withContext(Dispatchers.Default) {
+            HrvBaselineCalculator.assess(target, history)
+        }
+    }
+
+    /**
+     * 最近一次已结束会话的基线评估（主界面提醒用）。
+     * 签名只包含已结束会话，避免开始新记录时重复计算。
+     */
+    private fun refreshHrvAssessment(sessions: List<Session>) {
+        val finished = sessions.filter { it.endTime != null }
+        val latest = finished.firstOrNull()
+        if (latest == null) {
+            assessmentSignature = null
+            _ui.value = _ui.value.copy(hrvAssessment = null)
+            return
+        }
+        val sig = finished.joinToString("|") { "${it.id}:${it.endTime}:${it.totalBeats}:${it.label}" }
+        if (sig == assessmentSignature) return
+        assessmentSignature = sig
+        assessmentJob?.cancel()
+        assessmentJob = viewModelScope.launch {
+            val metrics = metricsFor(latest.id, cache = true) ?: return@launch
+            val assessment = computeAssessment(latest, metrics)
+            _ui.value = _ui.value.copy(hrvAssessment = assessment)
         }
     }
 

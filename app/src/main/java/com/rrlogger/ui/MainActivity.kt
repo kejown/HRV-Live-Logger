@@ -28,6 +28,9 @@ import com.rrlogger.R
 import com.rrlogger.data.Label
 import com.rrlogger.data.Session
 import com.rrlogger.databinding.ActivityMainBinding
+import com.rrlogger.hrv.HrvAssessment
+import com.rrlogger.hrv.HrvGlossary
+import com.rrlogger.hrv.HrvLevel
 import com.rrlogger.hrv.HrvMetrics
 import com.rrlogger.service.RecordingService
 import com.rrlogger.source.HeartRateManager
@@ -36,6 +39,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
@@ -239,6 +243,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvRecentHeader.setOnClickListener { applyRecentExpanded(!recentExpanded) }
 
+        binding.btnHrvGlossary.setOnClickListener { showGlossaryDialog() }
+
         binding.btnExitFocus.setOnClickListener { setFocusMode(false, persist = true) }
     }
 
@@ -357,8 +363,10 @@ class MainActivity : AppCompatActivity() {
             .setItems(actions) { _, which ->
                 when (which) {
                     0 -> vm.exportSession(session)
-                    1 -> vm.loadSessionHrv(session.id) { m ->
-                        showHrvMetricsDialog("会话 #${session.id} · ${session.label}", m)
+                    1 -> vm.loadSessionHrvReport(session.id) { m, assessment ->
+                        showHrvMetricsDialog(
+                            "会话 #${session.id} · ${session.label}", m, assessment
+                        )
                     }
                 }
             }
@@ -582,6 +590,7 @@ class MainActivity : AppCompatActivity() {
         renderConn(s.connState, st.availability?.message)
         renderRecent(st)
         renderHrv(s.hrv)
+        renderHrvInsight(st.hrvAssessment)
         renderDuration()
         applyKeepScreenOn(s.recording)
 
@@ -695,12 +704,94 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSessionHrv(sessionId: Long, label: String) {
-        vm.loadSessionHrv(sessionId) { metrics ->
-            showHrvMetricsDialog("本会话 HRV · $label", metrics)
+        vm.loadSessionHrvReport(sessionId) { metrics, assessment ->
+            showHrvMetricsDialog("本会话 HRV · $label", metrics, assessment)
         }
     }
 
-    private fun showHrvMetricsDialog(title: String, m: HrvMetrics?) {
+    /** 主界面 HRV 卡内的个人基线与恢复提醒（针对最近一次已结束会话）。 */
+    private fun renderHrvInsight(a: HrvAssessment?) {
+        val (text, colorRes) = when {
+            a == null -> getString(R.string.hrv_insight_idle) to R.color.dim
+            a.level == HrvLevel.NO_BASELINE ->
+                getString(R.string.hrv_insight_no_baseline, a.priorSessions) to R.color.dim
+            a.level == HrvLevel.POOR_QUALITY ->
+                getString(R.string.hrv_insight_poor, format0(a.artifactRatio * 100.0)) to R.color.warn
+            a.level == HrvLevel.LOW ->
+                getString(
+                    R.string.hrv_insight_low,
+                    format0(abs(a.deltaPercent ?: 0.0)),
+                    format0(a.baseline?.medianRmssdMs ?: 0.0)
+                ) to R.color.warn
+            a.level == HrvLevel.NORMAL ->
+                getString(
+                    R.string.hrv_insight_normal,
+                    format0(a.baseline?.medianRmssdMs ?: 0.0)
+                ) to R.color.ok
+            else -> getString(
+                R.string.hrv_insight_high,
+                format0(a.deltaPercent ?: 0.0),
+                format0(a.baseline?.medianRmssdMs ?: 0.0)
+            ) to R.color.ok
+        }
+        binding.tvHrvInsight.text = getString(R.string.hrv_insight_line, text)
+        binding.tvHrvInsight.setTextColor(ContextCompat.getColor(this, colorRes))
+    }
+
+    /** 指标说明弹窗：把缩写翻译成大白话。 */
+    private fun showGlossaryDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.hrv_glossary_title)
+            .setMessage(HrvGlossary.dialogText())
+            .setPositiveButton("关闭", null)
+            .show()
+    }
+
+    /** 会话摘要里的基线评估段落。 */
+    private fun assessmentLine(a: HrvAssessment): String {
+        val baseline = a.baseline
+        return when (a.level) {
+            HrvLevel.NO_BASELINE ->
+                "个人基线：同类会话已有 ${a.priorSessions} 次，至少 3 次后生成（基线建立中）。"
+            HrvLevel.POOR_QUALITY -> buildString {
+                append("提醒：本次疑似伪影较多（")
+                append(format0(a.artifactRatio * 100.0))
+                append("%），HRV 结果仅供参考；注意胸带贴合与电极。")
+                if (baseline != null) {
+                    append("\n个人基线 RMSSD ").append(format0(baseline.medianRmssdMs))
+                    append(" ms（基于 ").append(baseline.sessions).append(" 次同类记录）")
+                }
+            }
+            HrvLevel.LOW -> buildString {
+                append("恢复提醒：本次 RMSSD ").append(format0(a.targetRmssdMs))
+                append(" ms 比你个人基线 ").append(format0(baseline?.medianRmssdMs ?: 0.0))
+                append(" ms 低 ").append(format0(abs(a.deltaPercent ?: 0.0)))
+                append("% —— 可能反映恢复不足或疲劳，建议放慢强度、优先休息。")
+                append("\n个人基线基于最近 ").append(baseline?.sessions ?: 0)
+                append(" 次同类会话的中位数；非医疗建议。")
+            }
+            HrvLevel.NORMAL -> buildString {
+                append("状态平稳：RMSSD 在个人基线范围内（基线 ")
+                append(format0(baseline?.medianRmssdMs ?: 0.0))
+                append(" ms，偏差 ").append(format0(a.deltaPercent ?: 0.0)).append("%）。")
+                append("\n个人基线基于最近 ").append(baseline?.sessions ?: 0)
+                append(" 次同类会话的中位数。")
+            }
+            HrvLevel.HIGH -> buildString {
+                append("本次 RMSSD 比个人基线高 ").append(format0(a.deltaPercent ?: 0.0))
+                append("%（基线 ").append(format0(baseline?.medianRmssdMs ?: 0.0))
+                append(" ms）—— 可能恢复良好，也可能受呼吸、体温、测量条件影响，仅供参考。")
+                append("\n个人基线基于最近 ").append(baseline?.sessions ?: 0)
+                append(" 次同类会话的中位数；非医疗建议。")
+            }
+        }
+    }
+
+    private fun showHrvMetricsDialog(
+        title: String,
+        m: HrvMetrics?,
+        assessment: HrvAssessment? = null
+    ) {
         val message = if (m == null || m.samples < 2) {
             "没有足够的 RR 数据来计算 HRV。"
         } else buildString {
@@ -716,13 +807,17 @@ class MainActivity : AppCompatActivity() {
             append("SD1：").append(format1(m.sd1Ms)).append(" ms · SD2：")
                 .append(format1(m.sd2Ms)).append(" ms\n")
             append("疑似伪影：").append(m.artifactBeats)
-                .append(" 次（相邻变化 >35%，仅统计、不删数据）\n\n")
-            append("非医疗建议；如需伪影校正与频域分析，请用 Kubios。")
+                .append(" 次（相邻变化 >35%，仅统计、不删数据）\n")
+            if (assessment != null) {
+                append('\n').append(assessmentLine(assessment)).append('\n')
+            }
+            append("\n非医疗建议；如需伪影校正与频域分析，请用 Kubios。")
         }
         AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton("关闭", null)
+            .setNeutralButton("指标说明") { _, _ -> showGlossaryDialog() }
             .show()
     }
 
